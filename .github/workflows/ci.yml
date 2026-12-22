@@ -41,7 +41,8 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
+      # `npm install` (as on Vercel): npm ci rejects the lockfile on Linux because of optional wasm packages
+      - run: npm install --no-audit --no-fund
       - run: npm run lint
       - run: npm test
       - run: npm run build
