@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 
 const ITEMS = [
   { id: 'discover', label: 'Discover', short: 'Discover', Icon: Compass },
-  { id: 'join', label: 'Join Network', short: 'Join', Icon: UserPlus },
+  { id: 'join', label: 'Account', short: 'Account', Icon: UserPlus },
   { id: 'host', label: 'Host Event', short: 'Host', Icon: PlaySquare },
   { id: 'intelligence', label: 'Intelligence Hub', short: 'Hub', Icon: Workflow },
   { id: 'profile', label: 'Profile', short: 'Profile', Icon: UserCircle },
@@ -56,7 +56,7 @@ export function Sidebar({ currentView, setCurrentView }) {
               </button>
             </>
           ) : (
-            <p className="px-4 text-xs text-white/40">Join the network to RSVP to events.</p>
+            <p className="px-4 text-xs text-white/40">Sign in to request invites and host.</p>
           )}
         </div>
       </aside>

@@ -24,8 +24,8 @@ export function Hero({ onJoin }) {
             <span className="text-gradient">worth showing up for.</span>
           </h1>
           <p className="text-base md:text-lg text-white/50 mb-10 max-w-2xl mx-auto leading-relaxed font-light">
-            Discover communities and events, RSVP in one click, and get recommendations from the people who attend
-            the same things you do.
+            Request invites to hotspots, bring a +1, see who’s going, and get suggestions from the people who go to the
+            same things you do.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
             <Button onClick={() => document.getElementById('events')?.scrollIntoView({ behavior: 'smooth' })}>
@@ -33,7 +33,7 @@ export function Hero({ onJoin }) {
             </Button>
             {!user && (
               <Button variant="outline" onClick={onJoin}>
-                Join the network
+                Sign in or join
               </Button>
             )}
           </div>

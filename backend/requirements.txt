@@ -6,3 +6,5 @@ python-dotenv>=1.0
 redis>=5.0
 neo4j>=5.20
 psycopg2-binary>=2.9
+alembic>=1.13
+pymongo>=4.7

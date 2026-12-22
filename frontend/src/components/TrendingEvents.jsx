@@ -4,6 +4,7 @@ import { Card } from './ui/Card';
 import { Loading, ErrorState, EmptyState } from './ui/States';
 import { MapPin, Users, Flame, Search } from 'lucide-react';
 import { EventModal } from './EventModal';
+import { StatusBadge } from './StatusBadge';
 import { api } from '../utils/api';
 import { useAsync } from '../utils/useAsync';
 import { useApp } from '../context/AppContext';
@@ -17,7 +18,7 @@ const GRADIENTS = [
   'from-navy to-gold/20',
 ];
 
-export function TrendingEvents() {
+export function TrendingEvents({ onNeedLogin }) {
   const { version } = useApp();
   const [query, setQuery] = useState('');
   const debounced = useDebounced(query.trim(), 250);
@@ -78,8 +79,10 @@ export function TrendingEvents() {
                 onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setSelectedId(evt.id))}
                 className="flex flex-col"
               >
-                <div className={`h-28 bg-gradient-to-br ${GRADIENTS[i % GRADIENTS.length]} flex items-end p-4`}>
+                <div className={`h-28 bg-gradient-to-br ${GRADIENTS[i % GRADIENTS.length]} flex items-end justify-between p-4`}>
                   <span className="text-xs text-white/80 bg-black/40 rounded px-2 py-1">{formatDate(evt.date)}</span>
+                  {evt.my_status && <StatusBadge status={evt.my_status} />}
+                  {evt.is_host && <span className="text-[11px] px-2 py-0.5 rounded border border-gold/40 text-gold bg-black/40">Hosting</span>}
                 </div>
                 <div className="p-5 flex flex-col gap-3 flex-1">
                   <h3 className="font-display text-lg font-medium text-white leading-snug">{evt.title}</h3>
@@ -98,7 +101,7 @@ export function TrendingEvents() {
           </motion.div>
         )}
       </div>
-      {selected && <EventModal event={selected} onClose={() => setSelectedId(null)} />}
+      {selected && <EventModal key={selected.id} event={selected} onClose={() => setSelectedId(null)} onNeedLogin={onNeedLogin} />}
     </section>
   );
 }

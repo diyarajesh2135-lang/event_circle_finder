@@ -1,5 +1,12 @@
 const BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
+const TOKEN_KEY = 'eventcircle.token';
+export const tokenStore = {
+  get: () => localStorage.getItem(TOKEN_KEY),
+  set: (t) => localStorage.setItem(TOKEN_KEY, t),
+  clear: () => localStorage.removeItem(TOKEN_KEY),
+};
+
 export class ApiError extends Error {
   constructor(message, status) {
     super(message);
@@ -23,7 +30,10 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
     response = await fetch(`${BASE_URL}/api${path}`, {
       method,
       signal,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: {
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(tokenStore.get() ? { Authorization: `Bearer ${tokenStore.get()}` } : {}),
+      },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch (err) {
@@ -39,5 +49,5 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
     }
     throw new ApiError(describe(detail), response.status);
   }
-  return response.json();
+  return response.status === 204 ? null : response.json();
 }

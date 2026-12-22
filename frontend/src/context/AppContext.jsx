@@ -1,34 +1,39 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api } from '../utils/api';
+import { api, tokenStore } from '../utils/api';
 
 const AppContext = createContext(null);
-const STORAGE_KEY = 'eventcircle.userId';
 
 export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [booting, setBooting] = useState(() => Boolean(localStorage.getItem(STORAGE_KEY)));
+  const [booting, setBooting] = useState(() => Boolean(tokenStore.get()));
   // Bumped after writes so views that show server data know to refetch.
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
-    const id = localStorage.getItem(STORAGE_KEY);
-    if (!id) return;
-    api(`/users/${id}`)
+    if (!tokenStore.get()) return;
+    api('/auth/me')
       .then(setUser)
       .catch((e) => {
-        if (e.status === 404) localStorage.removeItem(STORAGE_KEY);
+        if (e.status === 401) tokenStore.clear();
       })
       .finally(() => setBooting(false));
   }, []);
 
-  const signIn = useCallback((u) => {
-    localStorage.setItem(STORAGE_KEY, String(u.id));
+  const signIn = useCallback(({ token, user: u }) => {
+    tokenStore.set(token);
     setUser(u);
+    setVersion((v) => v + 1);
   }, []);
 
-  const signOut = useCallback(() => {
-    localStorage.removeItem(STORAGE_KEY);
+  const signOut = useCallback(async () => {
+    try {
+      await api('/auth/logout', { method: 'POST' });
+    } catch {
+      /* token may already be invalid; clear locally regardless */
+    }
+    tokenStore.clear();
     setUser(null);
+    setVersion((v) => v + 1);
   }, []);
 
   const invalidate = useCallback(() => setVersion((v) => v + 1), []);

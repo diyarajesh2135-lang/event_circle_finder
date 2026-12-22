@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { Hero } from './components/Hero';
 import { TrendingEvents } from './components/TrendingEvents';
-import { SignupForm } from './components/SignupForm';
+import { AuthForm } from './components/AuthForm';
 import { CreateEventForm } from './components/CreateEventForm';
 import { IntelligenceHub } from './components/IntelligenceHub';
 import { Profile } from './components/Profile';
@@ -38,17 +38,17 @@ function AppContent() {
             {view === 'discover' && (
               <PageWrapper key="discover">
                 <Hero onJoin={go('join')} />
-                <TrendingEvents />
+                <TrendingEvents onNeedLogin={go('join')} />
               </PageWrapper>
             )}
             {view === 'join' && (
               <PageWrapper key="join">
-                <div className="max-w-5xl mx-auto pt-4"><SignupForm onDone={go('discover')} /></div>
+                <div className="max-w-5xl mx-auto pt-4"><AuthForm onDone={go('discover')} /></div>
               </PageWrapper>
             )}
             {view === 'host' && (
               <PageWrapper key="host">
-                <div className="max-w-3xl mx-auto pt-4"><CreateEventForm /></div>
+                <div className="max-w-3xl mx-auto pt-4"><CreateEventForm onJoin={go('join')} /></div>
               </PageWrapper>
             )}
             {view === 'intelligence' && <PageWrapper key="intelligence"><IntelligenceHub /></PageWrapper>}

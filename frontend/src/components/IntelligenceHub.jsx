@@ -13,10 +13,10 @@ const SOURCE_COLOR = {
 };
 
 const BACKEND_LABEL = {
-  relational: ['Relational', Database],
-  documents: ['Documents', FileText],
-  graph: ['Graph', Network],
-  cache: ['Trending cache', Zap],
+  relational: ['Relational database', Database],
+  documents: ['Document store', FileText],
+  graph: ['Graph database', Network],
+  cache: ['Cache', Zap],
 };
 
 export function IntelligenceHub() {
@@ -54,16 +54,23 @@ export function IntelligenceHub() {
           </div>
 
           <Card hover={false} className="p-5">
-            <h3 className="text-sm font-medium text-white/60 mb-3">Active backends</h3>
-            <ul className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              {Object.entries(data.backends).map(([key, value]) => {
-                const [label, Icon] = BACKEND_LABEL[key] || [key, Database];
+            <h3 className="text-sm font-medium text-white/60 mb-1">Data stores</h3>
+            <p className="text-xs text-white/40 mb-4">Each kind of data lives in the store that suits it. A store that is not configured falls back to a local equivalent.</p>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {data.backends.map((b) => {
+                const [label, Icon] = BACKEND_LABEL[b.role] || [b.role, Database];
                 return (
-                  <li key={key} className="flex items-center gap-3 rounded-lg bg-black/30 border border-white/5 p-3">
-                    <Icon className="w-4 h-4 text-gold" />
-                    <div>
+                  <li key={b.role} className="flex items-start gap-3 rounded-lg bg-black/30 border border-white/5 p-4">
+                    <Icon className="w-4 h-4 text-gold mt-0.5" />
+                    <div className="min-w-0">
                       <p className="text-xs text-white/40">{label}</p>
-                      <p className="text-sm text-white">{value}</p>
+                      <p className="text-sm text-white">
+                        {b.store}
+                        <span className={`ml-2 text-[10px] px-1.5 py-0.5 rounded border ${b.fallback ? 'border-yellow-500/30 text-yellow-300' : 'border-green-500/30 text-green-400'}`}>
+                          {b.fallback ? (b.configured ? 'fallback (unreachable)' : 'local fallback') : 'live'}
+                        </span>
+                      </p>
+                      <p className="text-xs text-white/40 mt-1">{b.holds}</p>
                     </div>
                   </li>
                 );

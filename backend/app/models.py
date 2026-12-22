@@ -1,9 +1,13 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
+
+# Attendance.status values
+REQUESTED, INVITED, APPROVED, DECLINED, CANCELLED = "requested", "invited", "approved", "declined", "cancelled"
+ACTIVE_STATUSES = (REQUESTED, INVITED, APPROVED)
 
 
 def _now() -> datetime:
@@ -18,10 +22,25 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
     interest: Mapped[str] = mapped_column(String(120), default="")
     profession: Mapped[str] = mapped_column(String(120), default="")
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class Session(Base):
+    """Login session. Only a SHA-256 of the bearer token is stored."""
+
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Event(Base):
+    """A "Hotspot": hosted by one member, optionally invite-approval only."""
+
     __tablename__ = "events"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -31,6 +50,8 @@ class Event(Base):
     visibility: Mapped[str] = mapped_column(String(20), default="public")
     capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
     organizer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approval_required: Mapped[bool] = mapped_column(Boolean, default=True)
+    plus_ones_max: Mapped[int] = mapped_column(Integer, default=2)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     attendances: Mapped[list["Attendance"]] = relationship(
@@ -39,7 +60,7 @@ class Event(Base):
 
 
 class Attendance(Base):
-    """User -> Event relationship (source of truth; mirrored to Neo4j if enabled)."""
+    """A member's relationship to an event. Approved rows are mirrored to Neo4j."""
 
     __tablename__ = "attendances"
     __table_args__ = (UniqueConstraint("user_id", "event_id", name="uq_user_event"),)
@@ -47,9 +68,12 @@ class Attendance(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), index=True)
+    status: Mapped[str] = mapped_column(String(12), default=REQUESTED)
+    guests: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     event: Mapped[Event] = relationship(back_populates="attendances")
+    user: Mapped[User] = relationship()
 
 
 class Activity(Base):
@@ -64,7 +88,7 @@ class Activity(Base):
 
 
 class EventDoc(Base):
-    """Schema-less event metadata (description, tags) stored as a JSON document."""
+    """SQL fallback for the document store (used when MongoDB is not configured)."""
 
     __tablename__ = "event_docs"
 

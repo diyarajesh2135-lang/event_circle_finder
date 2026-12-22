@@ -8,45 +8,53 @@ A full-stack app for discovering community events, RSVP'ing in one click, and ge
 
 ## Problem
 
-Event discovery is noisy. Ranking by what people actually RSVP to (trending) and suggesting events through shared attendance (graph-style recommendations) surfaces relevant circles faster than a flat list.
+Event discovery is noisy and open ticketing attracts people who never show up. EventCircle models *hotspots*: events whose hosts curate the guest list, with +1s, capacity limits and invites, and it recommends events through shared attendance.
 
 ## Features
 
-- Sign up (email-unique), persistent session in the browser
-- Host events with title, place, date, description, tags, capacity and public/private visibility
-- Search (title/city), trending ranking, event detail with one-click RSVP (idempotent, capacity-aware)
-- Profile with *your events* and *recommended for you* (events joined by people who share an event with you)
-- Intelligence Hub: real counts, which backends are active, and an activity log written by the API
-- Responsive layout (sidebar on desktop, bottom nav on mobile), loading / error / empty states
+- Accounts: register / sign in, scrypt-hashed passwords, revocable bearer sessions
+- Host a hotspot: capacity, +1 limit, public or private, open-join or approve-each-guest
+- Guests request an invite (with +1s) or join instantly on open events; hosts approve / decline, or invite members by email; invitees accept or decline; anyone can cancel
+- Capacity counts members and their guests; guest list is visible to the host and approved guests only
+- Trending ranking and recommendations ("events people who go to your events are going to")
+- Search, profile with invites / plans / recommendations, mobile-friendly layout
+- Intelligence Hub: live counts, which data store is serving each role, and a real activity log
+
+## Polyglot persistence
+
+Each kind of data lives in the store that suits it. Every non-relational store is optional and falls back automatically, so the app always runs and an outage never loses an RSVP.
+
+| Role | Holds | Primary | Fallback |
+| --- | --- | --- | --- |
+| Relational (source of truth) | users, sessions, events, attendance, activity | PostgreSQL (`DATABASE_URL`) | SQLite |
+| Documents | event description + tags (schema-less) | MongoDB (`MONGODB_URI`) | JSON table in the relational DB |
+| Cache | trending signal per event (sorted set) | Redis (`REDIS_URL`) | in-process counters |
+| Graph | who is going to what; recommendation traversal | Neo4j (`NEO4J_*`) | SQL query on attendance |
+
+Schema changes are managed with Alembic migrations (`backend/migrations`), applied automatically at start-up; databases created before migrations existed are stamped and upgraded in place.
 
 ## Tech stack
 
-| Layer | Tech |
-| --- | --- |
-| Frontend | React 19, Vite, Tailwind CSS 3, Framer Motion, lucide-react |
-| Backend | FastAPI, Pydantic v2, SQLAlchemy 2 |
-| Relational | SQLite by default, PostgreSQL via `DATABASE_URL` |
-| Documents | JSON document table (event description + tags) |
-| Trending cache | In-memory by default, Redis via `REDIS_URL` |
-| Graph | SQL query by default, Neo4j mirror/queries via `NEO4J_*` |
-| Tests | pytest + FastAPI TestClient; ESLint |
+React 19 · Vite · Tailwind CSS 3 · Framer Motion · FastAPI · Pydantic v2 · SQLAlchemy 2 · Alembic · PostgreSQL / SQLite · MongoDB · Redis · Neo4j · pytest · ESLint
 
 ## Architecture
 
 ```
-React SPA ──/api──▶ FastAPI (app/main.py)
-                      ├─ SQLAlchemy ─▶ users, events, attendances, event_docs (JSON), activity  (SQLite | Postgres)
-                      ├─ TrendingCache ─▶ memory | Redis sorted set
-                      └─ GraphMirror ───▶ Neo4j (optional) – otherwise SQL recommendations
+React SPA ──/api (Bearer token)──▶ FastAPI
+                                    ├─ SQLAlchemy + Alembic ─▶ PostgreSQL | SQLite   (source of truth)
+                                    ├─ documents ────────────▶ MongoDB    | SQL JSON table
+                                    ├─ cache ────────────────▶ Redis      | memory
+                                    └─ graph ────────────────▶ Neo4j      | SQL query
 ```
 
-The relational `attendances` table is the source of truth. Redis and Neo4j are optional accelerators: if they are not configured or unreachable at start-up the API logs a warning and uses the fallback.
+Approved attendance is written to the relational DB first, then mirrored to Redis (trending) and Neo4j (graph). If Neo4j is enabled later, existing approvals are synced at start-up.
 
 ## Folder structure
 
 ```
 backend/
-  app/            config, db, models, schemas, stores, services, main (routes)
+  app/            config, db, models, schemas, auth, stores, services, routes_*, main
+  migrations/     Alembic revisions
   tests/          API tests
   requirements*.txt, .env.example
 frontend/
@@ -77,24 +85,32 @@ On first start with an empty database, three demo events are seeded (`SEED_DEMO_
 
 ## Environment variables
 
-Backend (`backend/.env`, see `.env.example`): `DATABASE_URL`, `DATA_DIR`, `CORS_ORIGINS`, `RATE_LIMIT_PER_MINUTE`, `REDIS_URL`, `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`, `SEED_DEMO_DATA`. All optional.
+Backend (`backend/.env`, see `.env.example`): `DATABASE_URL`, `DATA_DIR`, `REDIS_URL`, `MONGODB_URI`, `MONGODB_DB`, `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`, `CORS_ORIGINS`, `SESSION_DAYS`, `RATE_LIMIT_PER_MINUTE`, `AUTH_RATE_LIMIT_PER_MINUTE`, `SEED_DEMO_DATA`. All optional.
 Frontend (`frontend/.env`): `VITE_API_URL` – only when the API is on another origin.
 
 ## API overview
 
+Interactive docs at `/docs`. Endpoints marked 🔒 need `Authorization: Bearer <token>`.
+
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/health` | liveness + active cache/graph backends |
-| POST | `/api/users` | create user (409 on duplicate email) |
-| GET | `/api/users/{id}` | fetch user |
-| GET | `/api/users/{id}/events` | events the user joined |
-| GET | `/api/users/{id}/recommendations` | events joined by shared-attendance peers |
-| POST | `/api/events` | create event |
-| GET | `/api/events?q=&tag=&limit=` | list public events |
-| GET | `/api/events/trending?limit=` | ranked by RSVP signal |
-| GET | `/api/events/{id}` | fetch event |
-| POST | `/api/events/{id}/join` | RSVP `{user_id}`; idempotent; 409 when full |
-| GET | `/api/stats` | counts, active backends, recent activity |
+| POST | `/api/auth/register`, `/api/auth/login` | returns `{token, user}` (409 duplicate email, 401 bad credentials) |
+| POST | `/api/auth/logout` 🔒 | revoke the session |
+| GET | `/api/auth/me` 🔒 | current user |
+| POST | `/api/events` 🔒 | create a hotspot (you become the host) |
+| GET | `/api/events?q=&tag=&limit=` | list public events (`my_status` filled in when signed in) |
+| GET | `/api/events/trending?limit=` | ranked by trending signal |
+| GET | `/api/events/{id}` | event detail |
+| POST | `/api/events/{id}/request` 🔒 | `{guests}`: request an invite, or join instantly if open; 409 when full |
+| POST | `/api/events/{id}/respond` 🔒 | `{accept, guests}`: answer a host invite |
+| POST | `/api/events/{id}/cancel` 🔒 | cancel / withdraw |
+| POST | `/api/events/{id}/invite` 🔒 host | `{email}`: invite a member |
+| GET | `/api/events/{id}/requests` 🔒 host | requests and invites |
+| POST | `/api/events/{id}/requests/{rid}/decision` 🔒 host | `{decision: approve\|decline}` |
+| GET | `/api/events/{id}/guests` 🔒 | approved guests (host and guests only) |
+| GET | `/api/me/events` 🔒 | my plans, invites and hosted events |
+| GET | `/api/me/recommendations` 🔒 | events people who share your events are going to |
+| GET | `/api/stats`, `/api/health` | counts, data-store status, activity log |
 
 ## Deployment (free tier)
 
@@ -102,19 +118,20 @@ Frontend (`frontend/.env`): `VITE_API_URL` – only when the API is on another o
 2. **API on Render:** New → Blueprint → select this repo (`render.yaml`). Set `DATABASE_URL` and `CORS_ORIGINS` (your Vercel URL, no trailing slash).
 3. **Frontend on Vercel:** import the repo, set *Root Directory* to `frontend`, and add `VITE_API_URL` = your Render URL (no trailing slash).
 
-Free Render instances sleep when idle. This is a demo deployment without authentication: anyone can create data. POSTs are rate-limited per IP (per process).
+Free Render instances sleep when idle. This is a demo: anyone can register and create data, so don't enter real personal information. POSTs are rate-limited per IP (per process), and auth endpoints more strictly. Set `REDIS_URL`, `MONGODB_URI` and `NEO4J_*` on Render (free tiers: Upstash, MongoDB Atlas, Neo4j Aura) to switch those stores on.
 
 ## Testing
 
 ```powershell
-cd backend;  .\.venv\Scripts\python -m pytest   # 11 tests
+cd backend;  .\.venv\Scripts\python -m pytest
 cd frontend; npm run lint; npm run build
 ```
 
+Redis and MongoDB integration tests run when `TEST_REDIS_URL` / `TEST_MONGODB_URI` are set; otherwise they are skipped. The MongoDB adapter is also tested against an in-memory driver stand-in (`mongomock`).
+
 ## Known limitations / future improvements
 
-- **No authentication.** Users are identified by an id kept in `localStorage`; anyone can act as any user id. Next step: password/OAuth login with signed sessions and authorization on `join` / `events`.
-- Rate limiting is per process and in memory.
-- Redis and Neo4j code paths are implemented but have not been exercised against live servers in this repository's tests.
-- No schema migrations yet (tables are created with `create_all`); add Alembic before changing models in production.
-- No rate limiting, event editing/deletion, or image uploads; no frontend test suite.
+- Neo4j adapter is implemented but untested against a live server; MongoDB is tested only against `mongomock`. Redis is tested against a real server.
+- Rate limiting is per process and in memory (use Redis for multi-instance).
+- No password reset, email verification or payments; invites are matched to existing members by email (no outgoing email).
+- No event editing/deletion, image uploads, chat or real-time updates; no frontend test suite.

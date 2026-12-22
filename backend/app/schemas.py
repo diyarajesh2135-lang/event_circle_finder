@@ -1,6 +1,5 @@
 from datetime import date, datetime
-
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
 
@@ -16,16 +15,22 @@ def _clean_tags(tags: list[str]) -> list[str]:
     return list(seen.values())[:10]
 
 
-class UserCreate(BaseModel):
+class RegisterIn(BaseModel):
     name: Req = Field(max_length=120)
     email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
     interest: str = Field(default="", max_length=120)
     profession: str = Field(default="", max_length=120)
 
-    @field_validator("name", "interest", "profession")
+    @field_validator("interest", "profession")
     @classmethod
     def _strip(cls, v: str) -> str:
         return v.strip()
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
 
 
 class UserOut(BaseModel):
@@ -38,6 +43,11 @@ class UserOut(BaseModel):
     created_at: datetime
 
 
+class AuthOut(BaseModel):
+    token: str
+    user: UserOut
+
+
 class EventCreate(BaseModel):
     title: Req = Field(max_length=160)
     location: Req = Field(max_length=160)
@@ -46,9 +56,10 @@ class EventCreate(BaseModel):
     description: str = Field(default="", max_length=2000)
     tags: list[str] = Field(default_factory=list, max_length=20)
     capacity: int | None = Field(default=None, ge=1, le=1_000_000)
-    organizer_id: int | None = None
+    approval_required: bool = True
+    plus_ones_max: int = Field(default=2, ge=0, le=5)
 
-    @field_validator("title", "location", "description")
+    @field_validator("description")
     @classmethod
     def _strip(cls, v: str) -> str:
         return v.strip()
@@ -68,18 +79,42 @@ class EventOut(BaseModel):
     description: str
     tags: list[str]
     capacity: int | None
-    attendees: int
+    attendees: int  # approved seats (members + their guests)
     trending_score: int
+    approval_required: bool
+    plus_ones_max: int
     organizer_id: int | None
+    host_name: str | None
+    is_host: bool
+    my_status: str | None
+    my_guests: int
 
 
-class JoinRequest(BaseModel):
+class RequestIn(BaseModel):
+    guests: int = Field(default=0, ge=0, le=5)
+
+
+class InviteIn(BaseModel):
+    email: EmailStr
+
+
+class RespondIn(BaseModel):
+    accept: bool
+    guests: int = Field(default=0, ge=0, le=5)
+
+
+class DecisionIn(BaseModel):
+    decision: Literal["approve", "decline"]
+
+
+class GuestEntry(BaseModel):
+    id: int
     user_id: int
-
-
-class JoinResult(BaseModel):
-    event: EventOut
-    already_joined: bool
+    name: str
+    interest: str
+    profession: str
+    status: str
+    guests: int
 
 
 class Activity(BaseModel):
@@ -89,10 +124,18 @@ class Activity(BaseModel):
     created_at: datetime
 
 
+class BackendInfo(BaseModel):
+    role: str
+    holds: str
+    store: str
+    configured: bool
+    fallback: bool
+
+
 class Stats(BaseModel):
     users: int
     events: int
     connections: int
     tags: int
-    backends: dict[str, str]
+    backends: list[BackendInfo]
     activity: list[Activity]
