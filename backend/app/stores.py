@@ -6,9 +6,6 @@ the relational attendance table.
 """
 import logging
 import threading
-from pathlib import Path
-
-from tinydb import Query, TinyDB
 
 log = logging.getLogger("eventcircle")
 
@@ -44,27 +41,6 @@ class TrendingCache:
             return {int(k): int(v) for k, v in self._redis.zrange(self.KEY, 0, -1, withscores=True)}
         with self._lock:
             return dict(self._mem)
-
-
-class DocumentStore:
-    """Schema-less event metadata (description, tags) in TinyDB."""
-
-    def __init__(self, path: Path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = TinyDB(path)
-        self._lock = threading.Lock()
-        self.kind = "tinydb"
-
-    def put(self, event_id: int, description: str, tags: list[str]) -> None:
-        q = Query()
-        with self._lock:
-            self._db.upsert(
-                {"event_id": event_id, "description": description, "tags": tags}, q.event_id == event_id
-            )
-
-    def all(self) -> dict[int, dict]:
-        with self._lock:
-            return {d["event_id"]: d for d in self._db.all()}
 
 
 class GraphMirror:

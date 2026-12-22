@@ -104,3 +104,14 @@ def test_stats_reflect_real_data(client):
     s = client.get("/api/stats").json()
     assert (s["users"], s["events"], s["connections"], s["tags"]) == (1, 1, 1, 2)
     assert s["backends"]["cache"] == "memory" and s["activity"]
+
+
+def test_rate_limit(tmp_path):
+    settings = Settings(
+        data_dir=tmp_path, database_url=f"sqlite:///{(tmp_path / 'r.db').as_posix()}",
+        redis_url="", neo4j_uri="", seed_demo_data=False, rate_limit_per_minute=3,
+    )
+    with TestClient(create_app(settings)) as c:
+        codes = [c.post("/api/users", json={"name": "A", "email": f"a{i}@x.com"}).status_code for i in range(5)]
+        assert codes == [201, 201, 201, 429, 429]
+        assert c.get("/api/health").status_code == 200

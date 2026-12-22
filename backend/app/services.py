@@ -50,3 +50,18 @@ def sql_recommendations(db: Session, user_id: int, limit: int) -> list[int]:
         .limit(limit)
     ).all()
     return [r[0] for r in rows]
+
+
+def put_doc(db: Session, event_id: int, description: str, tags: list[str]) -> None:
+    doc = db.get(models.EventDoc, event_id)
+    if doc:
+        doc.description, doc.tags = description, tags
+    else:
+        db.add(models.EventDoc(event_id=event_id, description=description, tags=tags))
+
+
+def all_docs(db: Session) -> dict[int, dict]:
+    return {
+        d.event_id: {"description": d.description, "tags": d.tags or []}
+        for d in db.scalars(select(models.EventDoc))
+    }

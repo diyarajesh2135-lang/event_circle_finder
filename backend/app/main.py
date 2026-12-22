@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from . import models, schemas, services
 from .config import Settings
 from .db import Base, make_engine, make_session_factory
-from .stores import DocumentStore, GraphMirror, TrendingCache
+from .ratelimit import RateLimitMiddleware
+from .stores import GraphMirror, TrendingCache
 
 log = logging.getLogger("eventcircle")
 
@@ -37,7 +38,7 @@ router = APIRouter(prefix="/api")
 
 
 def _out_all(request: Request, db: Session, events: list[models.Event]) -> list[schemas.EventOut]:
-    docs = request.app.state.docs.all()
+    docs = services.all_docs(db)
     scores = request.app.state.cache.scores()
     counts = services.attendee_counts(db)
     return [services.event_to_out(e, counts.get(e.id, 0), docs, scores) for e in events]
@@ -113,7 +114,7 @@ def create_event(payload: schemas.EventCreate, request: Request, db: Session = D
     )
     db.add(event)
     db.flush()
-    request.app.state.docs.put(event.id, payload.description, payload.tags)
+    services.put_doc(db, event.id, payload.description, payload.tags)
     services.log_activity(db, "POSTGRES", f"Event committed: {event.title}")
     services.log_activity(db, "DOCDB", f"Metadata indexed for {event.title} ({len(payload.tags)} tags)")
     db.commit()
@@ -194,7 +195,7 @@ def join_event(event_id: int, payload: schemas.JoinRequest, request: Request, db
 @router.get("/stats", response_model=schemas.Stats)
 def stats(request: Request, db: Session = Depends(get_db)):
     s = request.app.state
-    docs = s.docs.all()
+    docs = services.all_docs(db)
     activity = db.scalars(select(models.Activity).order_by(models.Activity.id.desc()).limit(30))
     return schemas.Stats(
         users=db.scalar(select(func.count()).select_from(models.User)),
@@ -202,7 +203,7 @@ def stats(request: Request, db: Session = Depends(get_db)):
         connections=db.scalar(select(func.count()).select_from(models.Attendance)),
         tags=len({t.lower() for d in docs.values() for t in d.get("tags", [])}),
         backends={"relational": db.bind.dialect.name, "cache": s.cache.kind,
-                  "graph": s.graph.kind, "documents": s.docs.kind},
+                  "graph": s.graph.kind, "documents": "sql-json"},
         activity=[schemas.Activity(id=a.id, source=a.source, message=a.message, created_at=a.created_at)
                   for a in activity],
     )
@@ -217,7 +218,7 @@ def seed_demo(app: FastAPI) -> None:
             ev = models.Event(title=title, location=location, date=today + timedelta(days=days))
             db.add(ev)
             db.flush()
-            app.state.docs.put(ev.id, description, tags)
+            services.put_doc(db, ev.id, description, tags)
         db.commit()
 
 
@@ -235,7 +236,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = make_engine(settings.resolved_database_url())
     app.state.session_factory = make_session_factory(app.state.engine)
     app.state.cache = TrendingCache(settings.redis_url)
-    app.state.docs = DocumentStore(settings.data_dir / "event_docs.json")
     app.state.graph = GraphMirror(settings.neo4j_uri, settings.neo4j_username, settings.neo4j_password)
     app.add_middleware(
         CORSMiddleware,
@@ -243,6 +243,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
     )
+    app.add_middleware(RateLimitMiddleware, limit=settings.rate_limit_per_minute)
     app.include_router(router)
     return app
 
