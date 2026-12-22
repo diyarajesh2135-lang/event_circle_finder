@@ -50,6 +50,13 @@ class TrendingCache:
             self._mem[event_id] = self._mem.get(event_id, 0) + by
             return self._mem[event_id]
 
+    def remove(self, event_id: int) -> None:
+        if self._redis:
+            self._redis.zrem(self.KEY, str(event_id))
+        else:
+            with self._lock:
+                self._mem.pop(event_id, None)
+
     def scores(self) -> dict[int, int]:
         if self._redis:
             return {int(k): int(v) for k, v in self._redis.zrange(self.KEY, 0, -1, withscores=True)}
@@ -75,6 +82,13 @@ class SqlDocuments:
             else:
                 db.add(models.EventDoc(event_id=event_id, description=description, tags=tags))
             db.commit()
+
+    def delete(self, event_id: int) -> None:
+        with self._sf() as db:
+            doc = db.get(models.EventDoc, event_id)
+            if doc:
+                db.delete(doc)
+                db.commit()
 
     def get_many(self, ids: list[int]) -> dict[int, dict]:
         if not ids:
@@ -109,6 +123,9 @@ class MongoDocuments:
             {"$set": {"description": description, "tags": tags}},
             upsert=True,
         )
+
+    def delete(self, event_id: int) -> None:
+        self._col.delete_one({"event_id": event_id})
 
     def get_many(self, ids: list[int]) -> dict[int, dict]:
         if not ids:
@@ -176,6 +193,10 @@ class GraphMirror:
         if self._driver:
             self._run("MATCH (:User {id:$u})-[r:GOING_TO]->(:Event {id:$e}) DELETE r", u=user_id, e=event_id)
 
+    def remove_event(self, event_id: int) -> None:
+        if self._driver:
+            self._run("MATCH (e:Event {id:$e}) DETACH DELETE e", e=event_id)
+
     def sync(self, pairs: list[tuple[int, int]]) -> None:
         """Idempotently load existing approved attendance (e.g. when Neo4j is enabled later)."""
         if self._driver and pairs:
@@ -184,7 +205,8 @@ class GraphMirror:
                 p=[list(p) for p in pairs],
             )
 
-    def recommend(self, user_id: int, limit: int) -> list[int] | None:
+    def recommend(self, user_id: int, limit: int) -> list[tuple[int, int]] | None:
+        """(event_id, number of shared-attendance peers going), or None if Neo4j is off/failing."""
         if not self._driver:
             return None
         rows = self._run(
@@ -198,7 +220,7 @@ class GraphMirror:
             """,
             u=user_id, limit=limit,
         )
-        return None if rows is None else [r["id"] for r in rows]
+        return None if rows is None else [(r["id"], r["peers"]) for r in rows]
 
 
 def seat_counts(db, event_ids: list[int] | None = None) -> dict[int, int]:

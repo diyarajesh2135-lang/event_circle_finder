@@ -1,5 +1,7 @@
 # Event Circle Finder
 
+[![CI](https://github.com/diyarajesh2135-lang/event_circle_finder/actions/workflows/ci.yml/badge.svg)](https://github.com/diyarajesh2135-lang/event_circle_finder/actions/workflows/ci.yml)
+
 A full-stack app for discovering community events, RSVP'ing in one click, and getting recommendations from people who attend the same events as you. It is also a compact demonstration of **polyglot persistence**: relational data, schema-less documents, a trending cache and a graph each live in the store that suits them, and every optional store degrades gracefully to a local fallback.
 
 **Live demo:** <https://event-circle-finder.vercel.app/> · API docs: <https://event-circle-api.onrender.com/docs>
@@ -16,7 +18,8 @@ Event discovery is noisy and open ticketing attracts people who never show up. E
 - Host a hotspot: capacity, +1 limit, public or private, open-join or approve-each-guest
 - Guests request an invite (with +1s) or join instantly on open events; hosts approve / decline, or invite members by email; invitees accept or decline; anyone can cancel
 - Capacity counts members and their guests; guest list is visible to the host and approved guests only
-- Trending ranking and recommendations ("events people who go to your events are going to")
+- Trending ranking and blended recommendations: people who go to your events (graph) + shared tags + your stated interest, upcoming public events only
+- Hosts can edit or delete their events
 - Search, profile with invites / plans / recommendations, mobile-friendly layout
 - Intelligence Hub: live counts, which data store is serving each role, and a real activity log
 
@@ -101,6 +104,7 @@ Interactive docs at `/docs`. Endpoints marked 🔒 need `Authorization: Bearer <
 | GET | `/api/events?q=&tag=&limit=` | list public events (`my_status` filled in when signed in) |
 | GET | `/api/events/trending?limit=` | ranked by trending signal |
 | GET | `/api/events/{id}` | event detail |
+| PATCH / DELETE | `/api/events/{id}` 🔒 host | edit (partial) / delete the event |
 | POST | `/api/events/{id}/request` 🔒 | `{guests}`: request an invite, or join instantly if open; 409 when full |
 | POST | `/api/events/{id}/respond` 🔒 | `{accept, guests}`: answer a host invite |
 | POST | `/api/events/{id}/cancel` 🔒 | cancel / withdraw |
@@ -124,7 +128,7 @@ Free Render instances sleep when idle. This is a demo: anyone can register and c
 
 ```powershell
 cd backend;  .\.venv\Scripts\python -m pytest
-cd frontend; npm run lint; npm run build
+cd frontend; npm run lint; npm test; npm run build
 ```
 
 Redis and MongoDB integration tests run when `TEST_REDIS_URL` / `TEST_MONGODB_URI` are set; otherwise they are skipped. The MongoDB adapter is also tested against an in-memory driver stand-in (`mongomock`).
@@ -134,4 +138,4 @@ Redis and MongoDB integration tests run when `TEST_REDIS_URL` / `TEST_MONGODB_UR
 - Neo4j adapter is implemented but untested against a live server; MongoDB is tested only against `mongomock`. Redis is tested against a real server.
 - Rate limiting is per process and in memory (use Redis for multi-instance).
 - No password reset, email verification or payments; invites are matched to existing members by email (no outgoing email).
-- No event editing/deletion, image uploads, chat or real-time updates; no frontend test suite.
+- No image uploads, chat or real-time updates; frontend tests cover the API client only (no component or browser tests).

@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import auth, models, schemas, services
+from .stores import seat_counts
 
 router = APIRouter(prefix="/api", tags=["events"])
 M = models
@@ -93,6 +94,48 @@ def trending(
 def get_event(event_id: int, request: Request, db: Session = Depends(auth.get_db),
               viewer: models.User | None = Depends(auth.optional_user)):
     return _out_one(db, request, _event_or_404(db, event_id), viewer)
+
+
+@router.patch("/events/{event_id}", response_model=schemas.EventOut)
+def update_event(
+    event_id: int, payload: schemas.EventUpdate, request: Request,
+    db: Session = Depends(auth.get_db), user: models.User = Depends(auth.current_user),
+):
+    event = _as_host(db, event_id, user)
+    data = payload.model_dump(exclude_unset=True)
+    if "capacity" in data and data["capacity"] is not None:
+        taken = seat_counts(db, [event.id]).get(event.id, 0)
+        if data["capacity"] < taken:
+            raise HTTPException(409, f"{taken} spots are already taken; capacity can't be lower")
+    for field in ("title", "location", "date", "visibility", "capacity", "approval_required", "plus_ones_max"):
+        if field in data and (data[field] is not None or field == "capacity"):
+            setattr(event, field, data[field])
+    services.log_activity(db, "POSTGRES", f"{user.name} updated {event.title}")
+    db.commit()
+    if "description" in data or "tags" in data:
+        current = request.app.state.docs.get_many([event.id]).get(event.id, {})
+        request.app.state.docs.put(
+            event.id,
+            data["description"] if data.get("description") is not None else current.get("description", ""),
+            data["tags"] if data.get("tags") is not None else current.get("tags", []),
+        )
+    return _out_one(db, request, event, user)
+
+
+@router.delete("/events/{event_id}", status_code=204)
+def delete_event(event_id: int, request: Request, db: Session = Depends(auth.get_db),
+                 user: models.User = Depends(auth.current_user)):
+    event = _as_host(db, event_id, user)
+    title, eid = event.title, event.id
+    db.delete(event)  # attendances cascade
+    services.log_activity(db, "POSTGRES", f"{user.name} deleted {title}")
+    db.commit()
+    s = request.app.state
+    for cleanup in (s.docs.delete, s.cache.remove, s.graph.remove_event):
+        try:
+            cleanup(eid)
+        except Exception:
+            s.log.exception("cleanup after deleting event %s failed", eid)
 
 
 @router.post("/events/{event_id}/request", response_model=schemas.EventOut)
@@ -251,10 +294,5 @@ def recommendations(
     request: Request, limit: int = Query(5, ge=1, le=20),
     db: Session = Depends(auth.get_db), user: models.User = Depends(auth.current_user),
 ):
-    ids = request.app.state.graph.recommend(user.id, limit)
-    if ids is None:
-        ids = services.sql_recommendations(db, user.id, limit)
-    if not ids:
-        return []
-    events = {e.id: e for e in db.scalars(select(M.Event).where(M.Event.id.in_(ids), M.Event.visibility == "public"))}
-    return services.build_event_outs(db, request.app.state, [events[i] for i in ids if i in events], user)
+    events = services.recommend_events(db, request.app.state, user, limit)
+    return services.build_event_outs(db, request.app.state, events, user)

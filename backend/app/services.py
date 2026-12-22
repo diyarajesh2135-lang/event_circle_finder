@@ -61,24 +61,51 @@ def ensure_capacity(db: Session, event: models.Event, extra_seats: int, exclude_
         raise HTTPException(409, "Not enough spots left for this event")
 
 
-def sql_recommendations(db: Session, user_id: int, limit: int) -> list[int]:
-    """Public events approved-attended by people who share an approved event with this user."""
+def sql_peer_scores(db: Session, user_id: int) -> dict[int, int]:
+    """event_id -> number of peers (people sharing an approved event with the user) going."""
     A = models.Attendance
     mine_approved = select(A.event_id).where(A.user_id == user_id, A.status == models.APPROVED)
-    mine_active = select(A.event_id).where(A.user_id == user_id, A.status.in_(models.ACTIVE_STATUSES))
     peers = select(A.user_id).where(A.event_id.in_(mine_approved), A.user_id != user_id, A.status == models.APPROVED).distinct()
     rows = db.execute(
-        select(A.event_id, func.count(A.user_id).label("peers"))
-        .join(models.Event, models.Event.id == A.event_id)
-        .where(
-            A.user_id.in_(peers), A.status == models.APPROVED,
-            A.event_id.not_in(mine_active), models.Event.visibility == "public",
-        )
-        .group_by(A.event_id)
-        .order_by(func.count(A.user_id).desc(), A.event_id)
-        .limit(limit)
+        select(A.event_id, func.count(A.user_id)).where(A.user_id.in_(peers), A.status == models.APPROVED).group_by(A.event_id)
     ).all()
-    return [r[0] for r in rows]
+    return {eid: n for eid, n in rows}
+
+
+def recommend_events(db: Session, state, user: models.User, limit: int) -> list[models.Event]:
+    """Blend of graph signal and content signal.
+
+    score = 3 * (peers going, from Neo4j when enabled else SQL)
+          + 2 * (tags shared with events you are going to)
+          + 1 * (your stated interest appears in the event's tags or title)
+    Only upcoming public events you have no active relationship with are considered.
+    """
+    A = models.Attendance
+    peer = dict(state.graph.recommend(user.id, 100) or []) if state.graph.enabled else None
+    if peer is None:
+        peer = sql_peer_scores(db, user.id)
+    active = set(db.scalars(select(A.event_id).where(A.user_id == user.id, A.status.in_(models.ACTIVE_STATUSES))))
+    hosted = set(db.scalars(select(models.Event.id).where(models.Event.organizer_id == user.id)))
+    going = set(db.scalars(select(A.event_id).where(A.user_id == user.id, A.status == models.APPROVED)))
+    candidates = list(db.scalars(
+        select(models.Event).where(
+            models.Event.visibility == "public", models.Event.date >= today(),
+            models.Event.id.not_in(active | hosted) if (active | hosted) else True,
+        )
+    ))
+    docs = state.docs.get_many([e.id for e in candidates] + list(going))
+    my_tags = {t.lower() for eid in going for t in docs.get(eid, {}).get("tags", [])}
+    interest = (user.interest or "").strip().lower()
+    scored = []
+    for e in candidates:
+        tags = {t.lower() for t in docs.get(e.id, {}).get("tags", [])}
+        score = 3 * peer.get(e.id, 0) + 2 * len(tags & my_tags)
+        if interest and (any(interest in t or t in interest for t in tags) or interest in e.title.lower()):
+            score += 1
+        if score > 0:
+            scored.append((score, e))
+    scored.sort(key=lambda x: (-x[0], x[1].date, x[1].id))
+    return [e for _, e in scored[:limit]]
 
 
 def approved_pairs(db: Session) -> list[tuple[int, int]]:

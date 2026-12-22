@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from datetime import date as Date
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
@@ -68,6 +69,25 @@ class EventCreate(BaseModel):
     @classmethod
     def _tags(cls, v: list[str]) -> list[str]:
         return _clean_tags(v)
+
+
+class EventUpdate(BaseModel):
+    """Partial update; omitted fields are left unchanged."""
+
+    title: Req | None = Field(default=None, max_length=160)
+    location: Req | None = Field(default=None, max_length=160)
+    date: Date | None = None
+    visibility: str | None = Field(default=None, pattern="^(public|private)$")
+    description: str | None = Field(default=None, max_length=2000)
+    tags: list[str] | None = Field(default=None, max_length=20)
+    capacity: int | None = Field(default=None, ge=1, le=1_000_000)
+    approval_required: bool | None = None
+    plus_ones_max: int | None = Field(default=None, ge=0, le=5)
+
+    @field_validator("tags")
+    @classmethod
+    def _tags(cls, v):
+        return None if v is None else _clean_tags(v)
 
 
 class EventOut(BaseModel):

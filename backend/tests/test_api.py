@@ -150,7 +150,7 @@ def test_guest_list_visibility(client, api):
 
 def test_trending_and_recommendations(client, api):
     host = api.user()
-    a, b, c = (api.event(host, t, approval_required=False) for t in ("A", "B", "C"))
+    a, b, c = (api.event(host, t, approval_required=False, tags=[t]) for t in ("A", "B", "C"))
     me, peer, stranger, fan = (api.user() for _ in range(4))
     for u, e in [(me, a), (peer, a), (peer, b), (stranger, c), (stranger, b), (fan, b)]:
         api.request(u, e)
@@ -158,6 +158,42 @@ def test_trending_and_recommendations(client, api):
     recs = client.get("/api/me/recommendations", headers=me["h"]).json()
     assert [e["title"] for e in recs] == ["B"]  # peer is also going to B; C has no shared people
     assert client.get("/api/me/recommendations").status_code == 401
+
+
+def test_recommendations_use_tags_and_interest(client, api):
+    host = api.user()
+    api.event(host, "Run Club", approval_required=False, tags=["running"], date="2030-03-01")
+    api.event(host, "Trail Run", approval_required=False, tags=["running", "outdoors"], date="2030-03-02")
+    api.event(host, "Poker Night", approval_required=False, tags=["poker"], date="2030-03-03")
+    api.event(host, "Old Run", approval_required=False, tags=["running"], date="2001-01-01")
+    me = api.user()  # interest = "AI" from the helper -> no match by interest
+    run_club = next(e for e in client.get("/api/events").json() if e["title"] == "Run Club")
+    api.request(me, run_club)
+    titles = [e["title"] for e in client.get("/api/me/recommendations", headers=me["h"]).json()]
+    assert titles[0] in ("Run Club", "Trail Run")
+    assert "Poker Night" not in titles and "Old Run" not in titles  # unrelated / past
+    # a brand-new member with a matching interest gets tag/title matches
+    r = client.post("/api/auth/register", json={"name": "Runner", "email": "run@x.com", "password": "password123", "interest": "poker"})
+    h = {"Authorization": f"Bearer {r.json()['token']}"}
+    assert [e["title"] for e in client.get("/api/me/recommendations", headers=h).json()] == ["Poker Night"]
+
+
+def test_host_can_edit_and_delete(client, api):
+    host, guest, other = api.user(), api.user(), api.user()
+    ev = api.event(host, "Old Name", approval_required=False, capacity=2)
+    api.request(guest, ev, guests=1)
+    url = f"/api/events/{ev['id']}"
+    assert client.patch(url, json={"title": "X"}, headers=other["h"]).status_code == 403
+    assert client.patch(url, json={"title": "X"}).status_code == 401
+    assert client.patch(url, json={"capacity": 1}, headers=host["h"]).status_code == 409  # 2 seats taken
+    out = client.patch(url, json={"title": "New Name", "description": "fresh", "tags": ["z"], "capacity": 5}, headers=host["h"]).json()
+    assert (out["title"], out["description"], out["tags"], out["capacity"], out["attendees"]) == ("New Name", "fresh", ["z"], 5, 2)
+    assert client.patch(url, json={"title": " "}, headers=host["h"]).status_code == 422
+    assert client.delete(url, headers=other["h"]).status_code == 403
+    assert client.delete(url, headers=host["h"]).status_code == 204
+    assert client.get(url).status_code == 404
+    assert client.get("/api/me/events", headers=guest["h"]).json() == []
+    assert client.get("/api/stats").json()["connections"] == 0
 
 
 def test_stats(client, api):

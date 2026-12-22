@@ -27,7 +27,85 @@ function GuestList({ eventId, version }) {
   );
 }
 
-function HostPanel({ event, onChange }) {
+function EditPanel({ event, onSaved, onDeleted }) {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const start = () => {
+    setForm({
+      title: event.title, location: event.location, date: event.date, description: event.description,
+      tags: event.tags.join(', '), capacity: event.capacity ?? '',
+    });
+    setError('');
+    setOpen(true);
+  };
+
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const body = {
+        title: form.title, location: form.location, date: form.date, description: form.description,
+        tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
+      };
+      if (form.capacity !== '') body.capacity = Number(form.capacity);
+      await onSaved(await api(`/events/${event.id}`, { method: 'PATCH', body }));
+      setOpen(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm(`Delete “${event.title}”? Guests will lose their spots. This cannot be undone.`)) return;
+    setBusy(true);
+    try {
+      await api(`/events/${event.id}`, { method: 'DELETE' });
+      onDeleted();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <div className="flex gap-2 mb-4">
+        <Button variant="outline" className="px-3 py-1.5" onClick={start}>Edit details</Button>
+        <Button variant="ghost" className="px-3 py-1.5 !text-red-300" onClick={remove} disabled={busy}>Delete event</Button>
+        <FormError>{error}</FormError>
+      </div>
+    );
+  }
+  return (
+    <form onSubmit={save} className="space-y-4 mb-6 rounded-xl border border-white/10 p-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <Input label="Title" id="e-title" required maxLength={160} value={form.title} onChange={set('title')} />
+        <Input label="Location" id="e-loc" required maxLength={160} value={form.location} onChange={set('location')} />
+        <Input label="Date" id="e-date" type="date" required value={form.date} onChange={set('date')} />
+        <Input label="Capacity" id="e-cap" type="number" min="1" value={form.capacity} onChange={set('capacity')} />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="e-desc" className="text-xs font-medium text-white/50 ml-0.5">Description</label>
+        <textarea id="e-desc" rows={3} maxLength={2000} className="glass-input text-sm" value={form.description} onChange={set('description')} />
+      </div>
+      <Input label="Tags (comma separated)" id="e-tags" value={form.tags} onChange={set('tags')} />
+      <FormError>{error}</FormError>
+      <div className="flex gap-2">
+        <Button type="submit" loading={busy} className="px-4 py-2">Save</Button>
+        <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+      </div>
+    </form>
+  );
+}
+
+function HostPanel({ event, onChange, onSaved, onDeleted }) {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -60,6 +138,7 @@ function HostPanel({ event, onChange }) {
   return (
     <div className="mt-8 border-t border-white/5 pt-6">
       <h3 className="flex items-center gap-2 text-sm font-medium text-gold uppercase tracking-wider mb-4"><Crown className="w-4 h-4" />Host tools</h3>
+      <EditPanel event={event} onSaved={onSaved} onDeleted={onDeleted} />
       <form onSubmit={invite} className="flex gap-2 items-end mb-4">
         <Input label="Invite a member by email" id="invite-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <Button type="submit" disabled={busy} className="shrink-0">Invite</Button>
@@ -213,7 +292,12 @@ export function EventModal({ event: initial, onClose, onNeedLogin }) {
             <GuestList eventId={event.id} version={version} />
           </div>
         )}
-        {event.is_host && <HostPanel event={event} onChange={refresh} />}
+        {event.is_host && <HostPanel
+          event={event}
+          onChange={refresh}
+          onSaved={async (updated) => { setEvent(updated); invalidate(); }}
+          onDeleted={() => { invalidate(); onClose(); }}
+        />}
       </motion.div>
     </div>
   );
