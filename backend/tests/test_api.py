@@ -115,3 +115,11 @@ def test_rate_limit(tmp_path):
         codes = [c.post("/api/users", json={"name": "A", "email": f"a{i}@x.com"}).status_code for i in range(5)]
         assert codes == [201, 201, 201, 429, 429]
         assert c.get("/api/health").status_code == 200
+
+
+def test_postgres_urls_use_psycopg2():
+    from app.config import normalize_db_url
+
+    for u in ("postgres://a@h/db", "postgresql://a@h/db", "postgresql+psycopg://a@h/db"):
+        assert normalize_db_url(u) == "postgresql+psycopg2://a@h/db"
+    assert normalize_db_url("sqlite:///x.db") == "sqlite:///x.db"

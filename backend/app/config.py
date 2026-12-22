@@ -8,6 +8,14 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def normalize_db_url(url: str) -> str:
+    """Make any Postgres URL use the installed psycopg2 driver."""
+    for prefix in ("postgresql+psycopg://", "postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg2://" + url[len(prefix):]
+    return url
+
+
 def _csv(value: str) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()]
 
@@ -30,11 +38,9 @@ class Settings:
 
     def resolved_database_url(self) -> str:
         if self.database_url:
-            return self.database_url
-        env_url = os.getenv("DATABASE_URL", "")
+            return normalize_db_url(self.database_url)
+        env_url = os.getenv("DATABASE_URL", "").strip()
         if env_url:
-            if env_url.startswith("postgres://"):
-                env_url = env_url.replace("postgres://", "postgresql://", 1)
-            return env_url
+            return normalize_db_url(env_url)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         return f"sqlite:///{(self.data_dir / 'events.db').as_posix()}"
