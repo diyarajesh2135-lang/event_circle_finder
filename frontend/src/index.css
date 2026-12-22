@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-dark text-white/90 font-sans antialiased min-h-screen relative overflow-hidden;
+  }
+  
+  /* Scrollbar customization for webkit */
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  ::-webkit-scrollbar-track {
+    @apply bg-transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-gold/20 rounded-full;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-gold/40;
+  }
+}
+
+@layer utilities {
+  .glass {
+    @apply bg-dark-card/50 backdrop-blur-xl border border-gold/[0.08];
+  }
+  .glass-card {
+    @apply bg-dark-card border border-gold/[0.1] rounded-xl shadow-xl transition-all duration-300 hover:border-gold/[0.3] hover:shadow-[0_0_20px_rgba(212,175,55,0.05)];
+  }
+  .glass-input {
+    @apply w-full bg-dark flex-1 border border-gold/[0.15] rounded-xl px-4 py-3 text-white placeholder-white/30 focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold/30 focus:bg-navy/30 transition-all duration-300;
+  }
+  .text-gradient {
+    @apply bg-clip-text text-transparent bg-gradient-to-br from-gold-light via-gold to-white/50;
+  }
+  .bg-particles {
+    background-image: radial-gradient(rgba(212, 175, 55, 0.05) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+}

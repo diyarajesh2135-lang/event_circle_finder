@@ -1,0 +1,27 @@
+# Secrets & local config
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local data stores
+backend/data/
+*.db
+event_docs.json
+
+# Node / build output
+node_modules/
+dist/
+*.log
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
